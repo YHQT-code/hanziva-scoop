@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Scoop bucket manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Validate bucket JSON structure and SHA-256 hashes
+        run: |
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+
+          files = sorted(Path("bucket").glob("*.json"))
+          assert files, "No bucket manifests found"
+          for mf in files:
+              doc = json.loads(mf.read_text(encoding="utf-8"))
+              for key in ("version", "description", "homepage", "license", "bin", "architecture"):
+                  assert key in doc and doc[key], f"{mf.name} missing {key}"
+              for arch, spec in doc["architecture"].items():
+                  assert isinstance(spec.get("url"), str) and spec["url"].startswith("https://"), f"{mf.name} {arch} bad url"
+                  assert isinstance(spec.get("hash"), str) and re.fullmatch(r"[0-9a-fA-F]{64}", spec["hash"]), f"{mf.name} {arch} bad hash"
+          print(f"Validated {len(files)} Scoop manifest(s)")
+          PY
